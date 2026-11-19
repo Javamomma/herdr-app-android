@@ -198,6 +198,13 @@ From the 2026-11-12 repair build. Read before changing these paths.
   "Show all" when it left text out, when the card clips it, or when the reply is 600 characters or more. The sheet (`session.replyOpen`) never
   attaches or shows a terminal, so it is not "looking" and never takes control. A later build could read the full reply from the agent's
   transcript (label `claude.transcript` names the file) with `file.read`: not done here, by decision.
+- **Signing and login** (2026-11): `app/debug.keystore` is public, so a debug-signed APK is
+  not trusted with the phone's SSH key. Release builds fail (`requireReleaseKey` in
+  `app/build.gradle.kts`) without `HERDR_KEYSTORE` and its password; there is no debug-key
+  fallback. CI builds the release APK only where secrets exist and checks its certificate
+  against the fingerprint in `RELEASING.md`. Login is by the phone's key only: no password
+  field or stored password (`Login` in `protocol/`; the old `"password"` secret is deleted at
+  start, a saved `"password"` auth reads as key). Debug builds still use `debug.keystore`.
 - Decisions and user-facing notices that need tests live in `protocol/` and
   `terminal/` (`LeftPanel`, `SendOutcome`, `Clip`), since `app/` has no tests.
 
