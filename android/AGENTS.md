@@ -210,6 +210,13 @@ From the 2026-11-12 repair build. Read before changing these paths.
   against the fingerprint in `RELEASING.md`. Login is by the phone's key only: no password
   field or stored password (`Login` in `protocol/`; the old `"password"` secret is deleted at
   start, a saved `"password"` auth reads as key). Debug builds still use `debug.keystore`.
+- **Status posts are paced** (`Paced` in `protocol/`, `HerdrApplication.status`): agent and connection events arrive many
+  times a second, and Android drops ("sheds") an app's notification posts above 5 a second, real agent alerts included. The
+  watching notification is posted only when its title or text changes (`Notifier.watchText`), the widget only when its counts or
+  detail line change (`AgentsWidget.shown`), each at most once a second; a change inside that second is posted when it is up,
+  as things are then. The service's start always posts (`watching(true)` forces), its stop forgets what was shown.
+  `Notifier.settle` (run for every calm agent on every event) cancels once per agent until it is notified again (`cleared`).
+  Rejected: building the notification on every event and letting Android drop the extras (the 2026-12 shedding bug).
 - Decisions and user-facing notices that need tests live in `protocol/` and
   `terminal/` (`LeftPanel`, `SendOutcome`, `Clip`), since `app/` has no tests.
 

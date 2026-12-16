@@ -21,6 +21,7 @@
 - An agent's last reply shows on its card: the first 4 lines on the cover screen and 3 in the list, plain text, for agents that have stopped (a blocked or working card keeps its terminal lines). "Show all" opens the whole reply in a sheet you can select and copy. The Mac's helper may cut replies at 600 characters, and the sheet says when that may have happened.
 
 ### Fixed
+- The "Watching agents" notification and the widget are updated only when what they show changes, at most once a second. They were re-posted on every agent event, more than 5 times a second, so Android dropped most of them and could drop agent alerts too Agent notifications are no longer cancelled again on every event either.
 - An agent is only marked seen while it is really on screen with Herdr in front: not when it is hidden by the single-pane cover view, the agents list, the open left panel, settings or Files, or when the app is in the background, behind the app lock, or the screen is off or locked. A "mark unread" made here stays unread until you leave the agent and come back. A "mark unread" is no longer undone while you keep looking at the agent.
 - Multi-line text from the keyboard is sent as one paste instead of line by line.
 - Long-pressing older text in the terminal no longer closes the app.
