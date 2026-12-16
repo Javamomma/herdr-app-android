@@ -148,18 +148,10 @@ class Notifier(private val context: Context) {
     }
 
     /** The quiet ongoing notification a foreground service needs: what it says is whether it is really watching. */
-    fun watching(host: String, agents: List<Agent>, conn: Conn): Notification {
-        val blocked = agents.count { it.state == "blocked" }
-        val working = agents.count { it.state == "working" }
-        val counts = listOfNotNull(
-            if (blocked > 0) "$blocked blocked" else null,
-            if (working > 0) "$working working" else null,
-        ).joinToString(" · ").ifEmpty { "No agents running" }
-        val (title, text) = when (conn) {
-            Conn.Connected -> "Watching agents on $host" to counts
-            is Conn.Connecting -> "Connecting to $host…" to "Agents can't reach you until it connects."
-            else -> "Not connected to $host" to "Agents can't reach you. Tap to open Herdr."
-        }
+    fun watching(host: String, agents: List<Agent>, conn: Conn): Notification = watching(watchText(host, agents, conn))
+
+    fun watching(shown: Pair<String, String>): Notification {
+        val (title, text) = shown
         return NotificationCompat.Builder(context, WATCH)
             .setSmallIcon(R.drawable.ic_stat_agent)
             .setContentTitle(title)
@@ -171,6 +163,21 @@ class Notifier(private val context: Context) {
     }
 
     companion object {
+        /** The watching notification's title and text: all it shows, so an unchanged pair is not posted again. */
+        fun watchText(host: String, agents: List<Agent>, conn: Conn): Pair<String, String> {
+            val blocked = agents.count { it.state == "blocked" }
+            val working = agents.count { it.state == "working" }
+            val counts = listOfNotNull(
+                if (blocked > 0) "$blocked blocked" else null,
+                if (working > 0) "$working working" else null,
+            ).joinToString(" · ").ifEmpty { "No agents running" }
+            return when (conn) {
+                Conn.Connected -> "Watching agents on $host" to counts
+                is Conn.Connecting -> "Connecting to $host…" to "Agents can't reach you until it connects."
+                else -> "Not connected to $host" to "Agents can't reach you. Tap to open Herdr."
+            }
+        }
+
         const val AGENTS = "agents"
         const val WATCH = "watch"
         const val EXTRA_AGENT = "herdr.agent"
@@ -246,9 +253,10 @@ class WatchService : Service() {
             context.stopService(Intent(context, WatchService::class.java))
         }
 
-        fun update(context: Context, host: String, agents: List<Agent>, conn: Conn, notifier: Notifier) {
+        /** Reposts the ongoing notification; the caller posts only when [shown] changed (HerdrApplication paces it). */
+        fun update(context: Context, shown: Pair<String, String>, notifier: Notifier) {
             if (!Notifier.allowed(context)) return
-            runCatching { NotificationManagerCompat.from(context).notify(Notifier.WATCH_ID, notifier.watching(host, agents, conn)) }
+            runCatching { NotificationManagerCompat.from(context).notify(Notifier.WATCH_ID, notifier.watching(shown)) }
         }
     }
 }
@@ -261,23 +269,31 @@ class AgentsWidget : AppWidgetProvider() {
     }
 
     companion object {
-        /** [hidden]: the app lock is on, so counts only, no agent's name or title. */
-        fun render(context: Context, agents: List<Agent>, connected: Boolean, hidden: Boolean) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, AgentsWidget::class.java))
-            if (ids.isEmpty()) return
-            val views = RemoteViews(context.packageName, R.layout.widget_agents)
+        /** What the widget shows: blocked, done and working counts and its detail line. [hidden]: the app lock is on, so counts only, no agent's name or title. */
+        fun shown(agents: List<Agent>, connected: Boolean, hidden: Boolean): List<String> {
             fun count(state: String) = agents.count { it.state == state }.toString()
-            views.setTextViewText(R.id.blocked, count("blocked"))
-            views.setTextViewText(R.id.done, count("done"))
-            views.setTextViewText(R.id.working, count("working"))
             val top = agents.firstOrNull { it.state == "blocked" } ?: agents.firstOrNull { it.state == "done" }
-            views.setTextViewText(R.id.detail, when {
+            val detail = when {
                 !connected -> "Not connected"
                 top != null && hidden -> "Open Herdr to see"
                 top != null -> "${top.app}: ${top.title.ifBlank { top.state }}"
                 else -> "All quiet"
-            })
+            }
+            return listOf(count("blocked"), count("done"), count("working"), detail)
+        }
+
+        fun render(context: Context, agents: List<Agent>, connected: Boolean, hidden: Boolean) =
+            render(context, shown(agents, connected, hidden))
+
+        fun render(context: Context, shown: List<String>) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, AgentsWidget::class.java))
+            if (ids.isEmpty()) return
+            val views = RemoteViews(context.packageName, R.layout.widget_agents)
+            views.setTextViewText(R.id.blocked, shown[0])
+            views.setTextViewText(R.id.done, shown[1])
+            views.setTextViewText(R.id.working, shown[2])
+            views.setTextViewText(R.id.detail, shown[3])
             val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(MainActivity.EXTRA_SCREEN, "agents")
             views.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(context, 7, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))

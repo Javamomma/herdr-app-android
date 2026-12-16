@@ -4,6 +4,9 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
+import herdr.core.Pace
+import herdr.core.Paced
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -19,6 +22,8 @@ class HerdrApplication : Application() {
     private var watching = false
     private val main = MainScope()
     private var lastNetwork: Network? = null
+    private val widgetPace = Paced<List<String>>()
+    private val watchPace = Paced<Pair<String, String>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -39,11 +44,38 @@ class HerdrApplication : Application() {
         watchNetwork()
     }
 
-    /** The widget and the watching service's notification say what is true right now. */
+    /**
+     * The widget and the watching service's notification say what is true right now.
+     * Agent events come many times a second; each is posted only when what it shows
+     * changed, at most once a second ([Paced]), or Android sheds the app's notifications.
+     */
     private fun status(agents: List<Agent>) {
-        AgentsWidget.render(this, agents, session.conn is Conn.Connected, session.lockEnabled)
+        paced(widgetPace, widgetShown(agents), { widgetShown(session.agents()) }) { AgentsWidget.render(this, it) }
         keepWatching()
-        if (watching) WatchService.update(this, session.machineLabel(null), agents, session.conn, notifier)
+        if (watching) postWatch(agents)
+    }
+
+    private fun widgetShown(agents: List<Agent>) = AgentsWidget.shown(agents, session.conn is Conn.Connected, session.lockEnabled)
+
+    private fun watchShown(agents: List<Agent>) = Notifier.watchText(session.machineLabel(null), agents, session.conn)
+
+    private fun postWatch(agents: List<Agent>, force: Boolean = false) =
+        paced(watchPace, watchShown(agents), { watchShown(session.agents()) }, force) { if (watching) WatchService.update(this, it, notifier) }
+
+    /**
+     * Posts [value] through [pace]. A change too soon after the last post waits for the gap,
+     * then what is true by then ([latest]) is offered again, so the last change always shows.
+     */
+    private fun <T> paced(pace: Paced<T>, value: T, latest: () -> T, force: Boolean = false, post: (T) -> Unit) {
+        when (val step = pace.offer(value, SystemClock.elapsedRealtime(), force)) {
+            Pace.Post -> post(value)
+            Pace.Skip -> {}
+            is Pace.Wait -> main.launch {
+                delay(step.ms)
+                pace.waited()
+                paced(pace, latest(), latest, post = post)
+            }
+        }
     }
 
     private fun blocked(address: String) = session.agents().any { it.address == address && it.state == "blocked" }
@@ -97,7 +129,7 @@ class HerdrApplication : Application() {
     /** The watching service says whether it runs: only then is its notification there to keep true. */
     fun watching(on: Boolean) {
         watching = on
-        if (on) WatchService.update(this, session.machineLabel(null), session.agents(), session.conn, notifier)
+        if (on) postWatch(session.agents(), force = true) else watchPace.forget()
     }
 
     /** The background service runs while alerts are on and a real Mac is connected. */
