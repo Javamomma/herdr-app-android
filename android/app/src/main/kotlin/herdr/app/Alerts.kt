@@ -40,6 +40,8 @@ class Notifier(private val context: Context) {
     /** What an agent's notification shows, to put it back as it was. */
     private class Shown(val kind: Alert, val agent: Agent, val where: String, val question: Question?)
     private val shown = HashMap<String, Shown>()
+    /** Agents whose notification this process already took down (or never posted since): settling them again is a no-op. */
+    private val cleared = HashSet<String>()
 
     init {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -90,6 +92,7 @@ class Notifier(private val context: Context) {
     fun alert(kind: Alert, agent: Agent, where: String, question: Question?, hidden: Boolean, quiet: Boolean = false) {
         if (!allowed(context)) return
         shown[agent.address] = Shown(kind, agent, where, question)
+        cleared.remove(agent.address)
         val b = discreet(kind, agent.address).setOnlyAlertOnce(quiet)
         if (!hidden) {
             b.setContentTitle(if (kind == Alert.BLOCKED) "${agent.app} needs you · $where" else "${agent.app} finished · $where")
@@ -125,6 +128,7 @@ class Notifier(private val context: Context) {
     fun problem(address: String, title: String, text: String) {
         if (!allowed(context)) return
         shown.remove(address)
+        cleared.remove(address)
         val b = NotificationCompat.Builder(context, AGENTS)
             .setSmallIcon(R.drawable.ic_stat_agent)
             .setContentTitle(title)
@@ -137,8 +141,15 @@ class Notifier(private val context: Context) {
         runCatching { manager.notify(id(address), b.build()) }
     }
 
+    /**
+     * Takes an agent's notification down. Called on every agent event for each agent that is not
+     * blocked or done, so it cancels only once until that agent is notified again: repeated cancels
+     * were over Android's 5 a second and shed. The first settle after the app starts always cancels
+     * (a notification from before a restart).
+     */
     fun settle(address: String) {
         shown.remove(address)
+        if (!cleared.add(address)) return
         manager.cancel(id(address))
     }
 

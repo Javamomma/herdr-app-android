@@ -215,6 +215,7 @@ From the 2026-11-12 repair build. Read before changing these paths.
   watching notification is posted only when its title or text changes (`Notifier.watchText`), the widget only when its counts or
   detail line change (`AgentsWidget.shown`), each at most once a second; a change inside that second is posted when it is up,
   as things are then. The service's start always posts (`watching(true)` forces), its stop forgets what was shown.
+  `Notifier.settle` (run for every calm agent on every event) cancels once per agent until it is notified again (`cleared`).
   Rejected: building the notification on every event and letting Android drop the extras (the 2026-12 shedding bug).
 - Decisions and user-facing notices that need tests live in `protocol/` and
   `terminal/` (`LeftPanel`, `SendOutcome`, `Clip`), since `app/` has no tests.
